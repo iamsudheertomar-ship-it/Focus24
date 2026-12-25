@@ -143,6 +143,7 @@ export function createInitialState(): GuardianState {
     adultBlockerEnabled: false,
     customBlockedDomains: [],
     adultLockVault: null,
+    instagramReelsLockedUntilEpochMs: 0,
     lastWallClockEpochMs: now,
     integrityNote: null,
     activeFocus: null,

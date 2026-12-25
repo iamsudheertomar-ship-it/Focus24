@@ -17,9 +17,16 @@ export interface AdultLockVault {
 
 const DEFAULT_BLOCKED_DOMAINS = [
   'pornhub.com',
+  'pornhubpremium.com',
   'xvideos.com',
+  'xvideos2.com',
+  'xvideos3.com',
   'xnxx.com',
+  'xnxx2.com',
+  'xnxx3.com',
   'xhamster.com',
+  'xhamsterlive.com',
+  'xhamster2.com',
   'redtube.com',
   'youporn.com',
   'tube8.com',
@@ -27,22 +34,82 @@ const DEFAULT_BLOCKED_DOMAINS = [
   'eporner.com',
   'chaturbate.com',
   'onlyfans.com',
+  'fansly.com',
   'stripchat.com',
   'cam4.com',
   'bongacams.com',
   'livejasmin.com',
+  'myfreecams.com',
+  'camsoda.com',
+  'flirt4free.com',
+  'streamate.com',
   'brazzers.com',
   'naughtyamerica.com',
+  'realitykings.com',
+  'bangbros.com',
+  'mofos.com',
+  'blacked.com',
+  'tushy.com',
+  'vixen.com',
   'beeg.com',
   'tnaflix.com',
+  'empflix.com',
   'hqporner.com',
+  'youjizz.com',
+  'jizzbunker.com',
+  'txxx.com',
+  'upornia.com',
+  'hclips.com',
+  'vjav.com',
+  'javhd.com',
+  'javmost.com',
+  'missav.com',
+  'supjav.com',
+  'fapello.com',
+  'coomer.su',
+  'coomer.party',
+  'kemono.su',
   'rule34.xxx',
+  'rule34.paheal.net',
+  'e-hentai.org',
+  'exhentai.org',
+  'nhentai.net',
+  'hanime.tv',
   'hentaihaven.xxx',
+  'hentaigasm.com',
+  'motherless.com',
+  'imagefap.com',
+  'literotica.com',
+  'sex.com',
+  'porn.com',
+  'porntrex.com',
+  'sxyprn.com',
+  'daftsex.com',
+  'ixxx.com',
+  'nuvid.com',
+  'drtuber.com',
+  'pornmd.com',
+  'pornone.com',
+  '4tube.com',
+  'faphouse.com',
+  'manyvids.com',
+  'clips4sale.com',
+  'erome.com',
+  'bunkr.sk',
+  'bunkr.si',
+  'thothub.to',
+  'leakedmodels.com',
+  'faponic.com',
+  'pichunter.com',
+  'xbooru.com',
+  'gelbooru.com',
+  'sankakucomplex.com',
 ];
 
-const BLOCKED_KEYWORDS = [
+const BLOCKED_TLDS = ['.xxx', '.porn', '.sex', '.adult', '.cams', '.webcam'];
+
+const BLOCKED_SUBSTRINGS = [
   'porn',
-  'xxx',
   'hentai',
   'nsfw',
   'xvideos',
@@ -52,12 +119,39 @@ const BLOCKED_KEYWORDS = [
   'youporn',
   'chaturbate',
   'stripchat',
+  'bongacams',
+  'livejasmin',
+  'myfreecams',
+  'spankbang',
+  'eporner',
   'camgirl',
+  'camsex',
   'adultvideo',
-  'escort',
-  'fetish',
+  'adultsite',
   'erotic',
+  'blowjob',
+  'handjob',
+  'creampie',
+  'milf',
+  'rule34',
+  'nhentai',
+  'hanime',
+  'fapello',
+  'onlyfans',
+  'fansly',
+  'sexvideo',
+  'sexchat',
+  'hotsex',
+  'freesex',
+  'nudevideo',
+  'nudegirl',
+  'xxxvideo',
+  'xxxhd',
+  'hdxxx',
 ];
+
+const BLOCKED_BOUNDARY_REGEX =
+  /(^|[^a-z0-9])(xxx|sex|nude|nudes|nsfw|boobs|pussy|dick|cock|fuck|brazzers|jav|escort|fetish|cam4|beeg|erome|txxx|ixxx)([^a-z0-9]|$)/;
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -173,20 +267,35 @@ export function testAdultUrl(rawInput: string, customDomains: string[]): {blocke
   const allDomains = [...DEFAULT_BLOCKED_DOMAINS, ...customDomains.map((d) => d.toLowerCase())];
 
   if (host) {
+    const matchedTld = BLOCKED_TLDS.find((tld) => host.endsWith(tld));
+    if (matchedTld) {
+      return {blocked: true, reason: `Matched adult top-level domain: ${matchedTld}`};
+    }
     const matchedDomain = allDomains.find((d) => host === d || host.endsWith(`.${d}`));
     if (matchedDomain) {
       return {blocked: true, reason: `Matched blocked domain: ${matchedDomain}`};
     }
   }
+  const containedTld = BLOCKED_TLDS.find(
+    (tld) => lower.includes(`${tld}/`) || lower.includes(`${tld}?`) || lower.endsWith(tld) || lower.includes(`${tld} `)
+  );
+  if (containedTld) {
+    return {blocked: true, reason: `Matched adult top-level domain: ${containedTld}`};
+  }
   const containedDomain = allDomains.find((d) => lower.includes(d));
   if (containedDomain) {
     return {blocked: true, reason: `Matched blocked domain: ${containedDomain}`};
   }
-  const matchedKw = BLOCKED_KEYWORDS.find((kw) => lower.includes(kw));
-  if (matchedKw) {
-    return {blocked: true, reason: `Matched restricted keyword: ${matchedKw}`};
+  const matchedSub = BLOCKED_SUBSTRINGS.find((kw) => lower.includes(kw));
+  if (matchedSub) {
+    return {blocked: true, reason: `Matched restricted keyword: ${matchedSub}`};
+  }
+  const boundaryMatch = BLOCKED_BOUNDARY_REGEX.exec(lower);
+  if (boundaryMatch) {
+    return {blocked: true, reason: `Matched restricted term: ${boundaryMatch[2]}`};
   }
   return {blocked: false, reason: 'Allowed by Safe Web filter.'};
 }
 
 export const DEFAULT_BLOCKED_COUNT = DEFAULT_BLOCKED_DOMAINS.length;
+export const BLOCKED_TLD_COUNT = BLOCKED_TLDS.length;

@@ -120,7 +120,7 @@ private fun FocusGuardianRoot(vm: MainViewModel) {
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (selectedTab) {
                 0 -> HomeScreen(prefs, usage, limits, totalFocused)
-                1 -> AppLimitsScreen(installedApps, limits, vm::upsertLimit)
+                1 -> AppLimitsScreen(prefs, installedApps, limits, vm::upsertLimit, vm::lockInstagramReelsFor24Hours)
                 2 -> FocusModeScreen(sessions, limits, vm::startFocusSession)
                 3 -> StatisticsScreen(usage, streakDays)
                 4 -> WallpapersScreen(prefs, vm::applyDailyWallpaper)

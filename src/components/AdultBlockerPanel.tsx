@@ -2,6 +2,7 @@ import {Lock, Plus, ShieldAlert, ShieldCheck, X} from 'lucide-react';
 import {useState} from 'react';
 import type {GuardianState} from '../types';
 import {
+  BLOCKED_TLD_COUNT,
   DEFAULT_BLOCKED_COUNT,
   LOCKOUT_DURATION_MS,
   MAX_UNLOCK_ATTEMPTS,
@@ -175,7 +176,7 @@ export function AdultBlockerPanel({
             </h2>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
-            Blocks pornography and explicit websites across Android via local Family DNS VPN (`1.1.1.3`) plus browser address-bar inspection ({DEFAULT_BLOCKED_COUNT} curated domains, keyword rules, and your custom blocklist). Once enabled, disabling or resetting requires entering your <strong>PIN + Pattern + Password</strong> (maximum 5 attempts before a 24-hour lockout).
+            Blocks pornography and explicit websites across Android via local Family DNS VPN (1.1.1.3 with 1.0.0.3 fallback + Firefox DoH canary opt-out) plus browser address-bar inspection ({DEFAULT_BLOCKED_COUNT}+ curated domains, {BLOCKED_TLD_COUNT} adult TLDs, boundary-safe keyword rules, and your custom blocklist). Once enabled, disabling or resetting requires entering your <strong>PIN + Pattern + Password</strong> (maximum 5 attempts before a 24-hour lockout).
           </p>
         </div>
 
@@ -209,7 +210,7 @@ export function AdultBlockerPanel({
         )}
         <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
         <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-          {DEFAULT_BLOCKED_COUNT + state.customBlockedDomains.length} domains blocked
+          {DEFAULT_BLOCKED_COUNT + state.customBlockedDomains.length} domains + {BLOCKED_TLD_COUNT} adult TLDs blocked
         </span>
       </div>
 
@@ -283,7 +284,7 @@ export function AdultBlockerPanel({
             </p>
           )}
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-            Credentials are stored strictly as salted PBKDF2-SHA256 hashes (never plaintext). Device-wide blocking runs in the Android app’s `AdultContentVpnService` + browser URL bar filter.
+            Extra phone-wide layer: set Android Private DNS to <span className="font-mono">family.cloudflare-dns.com</span> (or <span className="font-mono">adult-filter-dns.cleanbrowsing.org</span>) and turn off custom Secure DNS inside browsers. Credentials are stored strictly as salted PBKDF2-SHA256 hashes.
           </p>
         </div>
       </div>

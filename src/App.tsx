@@ -49,6 +49,12 @@ function loadState(): GuardianState {
       adultBlockerEnabled: Boolean(parsed.adultBlockerEnabled),
       customBlockedDomains: Array.isArray(parsed.customBlockedDomains) ? parsed.customBlockedDomains : [],
       adultLockVault: parsed.adultLockVault ?? null,
+      instagramReelsLockedUntilEpochMs:
+        typeof parsed.instagramReelsLockedUntilEpochMs === 'number'
+          ? parsed.instagramReelsLockedUntilEpochMs > now
+            ? parsed.instagramReelsLockedUntilEpochMs
+            : 0
+          : 0,
       apps: rolledApps,
       lastWallClockEpochMs: now,
     };
@@ -133,8 +139,20 @@ export default function App() {
           return app;
         });
 
+        let nextReelsLock = prev.instagramReelsLockedUntilEpochMs;
+        if (nextReelsLock > 0 && nextReelsLock <= current) {
+          nextReelsLock = 0;
+          changed = true;
+        }
+
         if (!changed) return prev;
-        return {...prev, apps: nextApps, activeFocus: nextActiveFocus, focusSessions: nextSessions};
+        return {
+          ...prev,
+          apps: nextApps,
+          activeFocus: nextActiveFocus,
+          focusSessions: nextSessions,
+          instagramReelsLockedUntilEpochMs: nextReelsLock,
+        };
       });
     }, 1000);
     return () => window.clearInterval(interval);
@@ -210,6 +228,25 @@ export default function App() {
         return {...app, dailyLimitMinutes: minutes};
       }),
     }));
+  };
+
+  const handleLockInstagramReels = () => {
+    const current = Date.now();
+    setState((prev) => {
+      if (prev.instagramReelsLockedUntilEpochMs > current) return prev;
+      return {...prev, instagramReelsLockedUntilEpochMs: current + DAY_MS};
+    });
+  };
+
+  const handleTestInstagramReels = () => {
+    const current = Date.now();
+    if (state.instagramReelsLockedUntilEpochMs > current) {
+      setBlockedPreview({
+        appName: 'Instagram Reels',
+        reason: 'Instagram Reels blocked for 24 hours (cannot reset early)',
+        unlockAtEpochMs: state.instagramReelsLockedUntilEpochMs,
+      });
+    }
   };
 
   const handleSimulateUsage = (packageName: string, addMinutes: number) => {
@@ -394,6 +431,8 @@ export default function App() {
               onToggleWorkHours={(enabled) => setState((p) => ({...p, strictWorkHoursEnabled: enabled}))}
               onUpdateWorkHours={(start, end) => setState((p) => ({...p, workStartHour: start, workEndHour: end}))}
               onAttemptOpenApp={triggerOverlayOrBlock}
+              onLockInstagramReels={handleLockInstagramReels}
+              onTestInstagramReels={handleTestInstagramReels}
             />
           )}
           {activeTab === 'focus' && (

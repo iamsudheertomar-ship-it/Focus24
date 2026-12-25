@@ -206,5 +206,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Locks Instagram Reels for a full 24 hours. No unlock/reset method is exposed.
+     */
+    fun lockInstagramReelsFor24Hours() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bootCount = CycleIntegrityGuard.currentBootCount(getApplication())
+            val activated = prefsManager.lockInstagramReelsFor24Hours(bootCount)
+            statusMessage.value = if (activated) {
+                "Instagram Reels locked for 24 hours. It cannot be reset early."
+            } else {
+                "Instagram Reels is already locked for the current 24-hour period."
+            }
+        }
+    }
+
     fun clearMessage() { statusMessage.value = null }
 }

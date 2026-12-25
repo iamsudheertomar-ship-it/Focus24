@@ -67,7 +67,9 @@ class AdultContentVpnService : VpnService() {
 
                 val customDomains = prefs.prefsFlow.first().customBlockedDomains
                 val dnsInfo = parseIpv4UdpDnsQuery(packet.array(), length) ?: continue
-                if (AdultContentFilter.isBlockedDomain(dnsInfo.domain, customDomains)) {
+                if (AdultContentFilter.isDohCanaryDomain(dnsInfo.domain) ||
+                    AdultContentFilter.isBlockedDomain(dnsInfo.domain, customDomains)
+                ) {
                     val nxResponse = buildIpv4UdpNxDomain(packet.array(), length, dnsInfo)
                     if (nxResponse != null) {
                         runCatching { output.write(nxResponse) }
@@ -75,20 +77,24 @@ class AdultContentVpnService : VpnService() {
                     continue
                 }
 
-                // Forward permitted DNS query safely to Cloudflare Family DNS (1.1.1.3).
-                runCatching {
-                    val dnsPayload = packet.array().copyOfRange(dnsInfo.udpPayloadOffset, dnsInfo.udpPayloadEnd)
-                    DatagramSocket().use { socket ->
-                        protect(socket)
-                        socket.soTimeout = 2_500
-                        val upstream = InetAddress.getByName(FAMILY_DNS_PRIMARY)
-                        socket.send(DatagramPacket(dnsPayload, dnsPayload.size, upstream, 53))
-                        val replyBuf = ByteArray(1500)
-                        val replyPacket = DatagramPacket(replyBuf, replyBuf.size)
-                        socket.receive(replyPacket)
-                        val ipReply = buildIpv4UdpReply(packet.array(), dnsInfo, replyBuf.copyOf(replyPacket.length))
-                        output.write(ipReply)
-                    }
+                // Forward permitted DNS query safely to Cloudflare Family DNS (1.1.1.3 / 1.0.0.3 fallback).
+                val dnsPayload = packet.array().copyOfRange(dnsInfo.udpPayloadOffset, dnsInfo.udpPayloadEnd)
+                for (upstreamIp in listOf(FAMILY_DNS_PRIMARY, FAMILY_DNS_SECONDARY)) {
+                    val answered = runCatching {
+                        DatagramSocket().use { socket ->
+                            protect(socket)
+                            socket.soTimeout = 2_000
+                            val upstream = InetAddress.getByName(upstreamIp)
+                            socket.send(DatagramPacket(dnsPayload, dnsPayload.size, upstream, 53))
+                            val replyBuf = ByteArray(1500)
+                            val replyPacket = DatagramPacket(replyBuf, replyBuf.size)
+                            socket.receive(replyPacket)
+                            val ipReply = buildIpv4UdpReply(packet.array(), dnsInfo, replyBuf.copyOf(replyPacket.length))
+                            output.write(ipReply)
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (answered) break
                 }
             }
         }

@@ -11,6 +11,8 @@ interface AppLimitsViewProps {
   onToggleWorkHours: (enabled: boolean) => void;
   onUpdateWorkHours: (start: number, end: number) => void;
   onAttemptOpenApp: (app: MonitoredApp) => void;
+  onLockInstagramReels: () => void;
+  onTestInstagramReels: () => void;
 }
 
 export function AppLimitsView({
@@ -22,9 +24,14 @@ export function AppLimitsView({
   onToggleWorkHours,
   onUpdateWorkHours,
   onAttemptOpenApp,
+  onLockInstagramReels,
+  onTestInstagramReels,
 }: AppLimitsViewProps) {
   const workHoursActiveNow =
     state.strictWorkHoursEnabled && isInsideWorkHours(new Date(nowMs), state.workStartHour, state.workEndHour);
+  const reelsRemainingMs =
+    state.instagramReelsLockedUntilEpochMs > nowMs ? state.instagramReelsLockedUntilEpochMs - nowMs : 0;
+  const reelsLocked = reelsRemainingMs > 0;
 
   return (
     <div className="space-y-8">
@@ -99,6 +106,57 @@ export function AppLimitsView({
               ))}
             </select>
           </label>
+        </div>
+      </section>
+
+      {/* Instagram Reels 24-Hour Non-Resettable Lock */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <Lock className={`w-4 h-4 ${reelsLocked ? 'text-red-600 dark:text-red-400' : 'text-teal-700 dark:text-teal-400'}`} />
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Instagram Reels Blocker (24 Hours)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              {reelsLocked
+                ? 'Reels inside Instagram are strictly blocked. There is no option to disable, cancel, or reset this lock before 24 hours pass.'
+                : 'Blocks only Instagram Reels for a full 24 hours so you can still access DMs and regular posts. Once started, you cannot turn it off or reset it until 24 hours pass.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {reelsLocked ? (
+              <>
+                <span className="font-mono text-sm font-semibold text-red-600 dark:text-red-400 tabular-nums whitespace-nowrap">
+                  {formatCountdownHms(reelsRemainingMs)}
+                </span>
+                <button
+                  type="button"
+                  onClick={onTestInstagramReels}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Test Reels (Blocked)
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap cursor-not-allowed"
+                >
+                  Locked · Cannot Reset
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onLockInstagramReels}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Block Instagram Reels for 24 Hours
+              </button>
+            )}
+          </div>
         </div>
       </section>
 

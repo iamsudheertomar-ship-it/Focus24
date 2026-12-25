@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import android.os.SystemClock
 import com.focusguardian.app.data.filter.AdultContentFilter
+import com.focusguardian.app.data.integrity.CycleIntegrityGuard
 import com.focusguardian.app.data.integrity.ProtectionLockManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,7 +31,10 @@ data class GuardianPreferences(
     val selectedWallpaperTheme: String = "Misty Pines",
     val adultBlockerEnabled: Boolean = false,
     val customBlockedDomains: Set<String> = emptySet(),
-    val adultVault: ProtectionLockManager.VaultState = ProtectionLockManager.VaultState()
+    val adultVault: ProtectionLockManager.VaultState = ProtectionLockManager.VaultState(),
+    val reelsBlockedUntilEpochMs: Long = 0L,
+    val reelsBlockedUntilElapsedMs: Long = 0L,
+    val reelsLockBootCount: Int = -1
 )
 
 class PreferencesManager(private val context: Context) {
@@ -56,6 +61,9 @@ class PreferencesManager(private val context: Context) {
         val VAULT_FAILED_ATTEMPTS = intPreferencesKey("vault_failed_attempts")
         val VAULT_LOCKOUT_EPOCH = longPreferencesKey("vault_lockout_epoch")
         val VAULT_LOCKOUT_ELAPSED = longPreferencesKey("vault_lockout_elapsed")
+        val REELS_LOCK_EPOCH = longPreferencesKey("reels_lock_epoch")
+        val REELS_LOCK_ELAPSED = longPreferencesKey("reels_lock_elapsed")
+        val REELS_LOCK_BOOT_COUNT = intPreferencesKey("reels_lock_boot_count")
     }
 
     val prefsFlow: Flow<GuardianPreferences> = context.dataStore.data.map { p ->
@@ -83,7 +91,10 @@ class PreferencesManager(private val context: Context) {
                 failedAttempts = p[Keys.VAULT_FAILED_ATTEMPTS] ?: 0,
                 lockoutUntilEpochMs = p[Keys.VAULT_LOCKOUT_EPOCH] ?: 0L,
                 lockoutUntilElapsedMs = p[Keys.VAULT_LOCKOUT_ELAPSED] ?: 0L
-            )
+            ),
+            reelsBlockedUntilEpochMs = p[Keys.REELS_LOCK_EPOCH] ?: 0L,
+            reelsBlockedUntilElapsedMs = p[Keys.REELS_LOCK_ELAPSED] ?: 0L,
+            reelsLockBootCount = p[Keys.REELS_LOCK_BOOT_COUNT] ?: -1
         )
     }
 
@@ -142,6 +153,58 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.CUSTOM_BLOCKED_DOMAINS] ?: emptySet()
             prefs[Keys.CUSTOM_BLOCKED_DOMAINS] = current - domain
+        }
+    }
+
+    /**
+     * Activates a strict 24-hour Instagram Reels lock.
+     * Deliberately exposes no reset/cancel API and refuses to shorten an active lock.
+     */
+    suspend fun lockInstagramReelsFor24Hours(bootCount: Int): Boolean {
+        var activated = false
+        context.dataStore.edit { prefs ->
+            val existingEpoch = prefs[Keys.REELS_LOCK_EPOCH] ?: 0L
+            val existingElapsed = prefs[Keys.REELS_LOCK_ELAPSED] ?: 0L
+            val existingBoot = prefs[Keys.REELS_LOCK_BOOT_COUNT] ?: -1
+            val rem = reelsLockRemainingMs(existingEpoch, existingElapsed, existingBoot, bootCount)
+            if (rem > 0L) {
+                return@edit
+            }
+            val nowEpoch = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
+            prefs[Keys.REELS_LOCK_EPOCH] = nowEpoch + CycleIntegrityGuard.DAY_MS
+            prefs[Keys.REELS_LOCK_ELAPSED] = nowElapsed + CycleIntegrityGuard.DAY_MS
+            prefs[Keys.REELS_LOCK_BOOT_COUNT] = bootCount
+            activated = true
+        }
+        return activated
+    }
+
+    companion object {
+        fun reelsLockRemainingMs(
+            lockedUntilEpochMs: Long,
+            lockedUntilElapsedMs: Long,
+            lockBootCount: Int,
+            currentBootCount: Int
+        ): Long {
+            if (lockedUntilEpochMs <= 0L) return 0L
+            val nowEpoch = System.currentTimeMillis()
+            val byEpoch = (lockedUntilEpochMs - nowEpoch).coerceAtLeast(0L)
+            return if (lockBootCount == currentBootCount && lockedUntilElapsedMs > 0L) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                maxOf(byEpoch, (lockedUntilElapsedMs - nowElapsed).coerceAtLeast(0L))
+            } else {
+                byEpoch
+            }
+        }
+
+        fun reelsLockRemainingMs(prefs: GuardianPreferences, currentBootCount: Int): Long {
+            return reelsLockRemainingMs(
+                prefs.reelsBlockedUntilEpochMs,
+                prefs.reelsBlockedUntilElapsedMs,
+                prefs.reelsLockBootCount,
+                currentBootCount
+            )
         }
     }
 }

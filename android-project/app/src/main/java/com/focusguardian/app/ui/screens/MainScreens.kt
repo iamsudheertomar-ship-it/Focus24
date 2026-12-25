@@ -41,6 +41,20 @@ fun HomeScreen(
     limits: List<AppLimitEntity>,
     totalFocused: Int
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var nowTick by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(prefs.reelsBlockedUntilEpochMs) {
+        while (prefs.reelsBlockedUntilEpochMs > System.currentTimeMillis()) {
+            nowTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000L)
+        }
+        nowTick = System.currentTimeMillis()
+    }
+    val bootCount = remember(context) { com.focusguardian.app.data.integrity.CycleIntegrityGuard.currentBootCount(context) }
+    val reelsRemainingMs = remember(nowTick, prefs.reelsBlockedUntilEpochMs, prefs.reelsBlockedUntilElapsedMs, prefs.reelsLockBootCount) {
+        com.focusguardian.app.data.prefs.PreferencesManager.reelsLockRemainingMs(prefs, bootCount)
+    }
+
     val totalScreen = todayUsage.sumOf { it.durationMinutes }
     val distracting = todayUsage.filter { it.isDistracting }.sumOf { it.durationMinutes }
     val goalProgress = (distracting.toFloat() / prefs.dailyGoalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -64,6 +78,15 @@ fun HomeScreen(
             Text("Daily distraction goal: ${distracting}m / ${prefs.dailyGoalMinutes}m", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(progress = { goalProgress }, modifier = Modifier.fillMaxWidth())
+            if (reelsRemainingMs > 0L) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Instagram Reels locked · ${formatHms(reelsRemainingMs)} remaining (cannot reset early)",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             HorizontalDivider(Modifier.padding(top = 16.dp))
         }
         items(limits.take(6)) { limit ->
@@ -90,18 +113,70 @@ private fun MetricCol(label: String, value: String) {
     }
 }
 
+private fun formatHms(ms: Long): String {
+    val totalSec = (ms / 1_000L).coerceAtLeast(0L)
+    val h = totalSec / 3_600L
+    val m = (totalSec % 3_600L) / 60L
+    val s = totalSec % 60L
+    return String.format(java.util.Locale.ROOT, "%02d:%02d:%02d", h, m, s)
+}
+
 @Composable
 fun AppLimitsScreen(
+    prefs: GuardianPreferences,
     installedApps: List<Pair<String, String>>,
     limits: List<AppLimitEntity>,
-    onUpsertLimit: (String, String, Int, Boolean, Boolean) -> Unit
+    onUpsertLimit: (String, String, Int, Boolean, Boolean) -> Unit,
+    onLockInstagramReels: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var nowTick by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(prefs.reelsBlockedUntilEpochMs) {
+        while (prefs.reelsBlockedUntilEpochMs > System.currentTimeMillis()) {
+            nowTick = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000L)
+        }
+        nowTick = System.currentTimeMillis()
+    }
+    val bootCount = remember(context) { com.focusguardian.app.data.integrity.CycleIntegrityGuard.currentBootCount(context) }
+    val reelsRemainingMs = remember(nowTick, prefs.reelsBlockedUntilEpochMs, prefs.reelsBlockedUntilElapsedMs, prefs.reelsLockBootCount) {
+        com.focusguardian.app.data.prefs.PreferencesManager.reelsLockRemainingMs(prefs, bootCount)
+    }
+    val reelsLocked = reelsRemainingMs > 0L
+
     LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Spacer(Modifier.height(12.dp))
             Text("App Limits", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             Text("Once a daily limit is reached, that app remains locked for the rest of the 24-hour cycle.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Instagram Reels Blocker (24 Hours)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (reelsLocked) {
+                        "Reels are strictly blocked for ${formatHms(reelsRemainingMs)}. This cannot be disabled or reset until 24 hours pass."
+                    } else {
+                        "Blocks Reels inside Instagram for a full 24 hours while keeping regular posts and DMs usable. Cannot be reset early once enabled."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (reelsLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onLockInstagramReels,
+                    enabled = !reelsLocked,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        if (reelsLocked) "Locked · ${formatHms(reelsRemainingMs)} left"
+                        else "Block Instagram Reels for 24 Hours"
+                    )
+                }
+            }
+            HorizontalDivider(Modifier.padding(top = 6.dp))
         }
         items(installedApps.take(40), key = { it.first }) { (pkg, name) ->
             val current = limits.find { it.packageName == pkg }
@@ -246,10 +321,16 @@ fun SettingsScreen(
             Text("Adult Website Blocker", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 if (prefs.adultBlockerEnabled) {
-                    "Active · Protected by PIN + Pattern + Password ($attemptsLeft/5 attempts left)"
+                    "Active · ${com.focusguardian.app.data.filter.AdultContentFilter.builtInDomainCount}+ sites & ${com.focusguardian.app.data.filter.AdultContentFilter.builtInTldCount} adult TLDs blocked · 3-factor lock ($attemptsLeft/5 left)"
                 } else {
-                    "Blocks explicit websites via local Family DNS VPN (1.1.1.3) and browser URL bar checks."
+                    "Blocks ${com.focusguardian.app.data.filter.AdultContentFilter.builtInDomainCount}+ explicit sites, ${com.focusguardian.app.data.filter.AdultContentFilter.builtInTldCount} adult TLDs, and explicit queries via Family DNS VPN (1.1.1.3 / 1.0.0.3) and browser URL checks."
                 },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Extra protection: In Android Settings > Network > Private DNS, set hostname to family.cloudflare-dns.com and turn off custom Secure DNS inside browsers.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

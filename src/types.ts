@@ -86,6 +86,8 @@ export interface GuardianState {
   adultBlockerEnabled: boolean;
   customBlockedDomains: string[];
   adultLockVault: AdultLockVault | null;
+  /** Epoch ms when the 24-hour non-resettable Instagram Reels lock expires (0 if unlocked) */
+  instagramReelsLockedUntilEpochMs: number;
   apps: MonitoredApp[];
   focusSessions: FocusSessionRecord[];
   activeFocus: ActiveFocusState | null;

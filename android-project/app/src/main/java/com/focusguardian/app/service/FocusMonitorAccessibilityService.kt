@@ -31,6 +31,7 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
     private lateinit var prefs: PreferencesManager
     private var lastForegroundPkg: String? = null
     private var lastOverlayShownAtMs: Long = 0L
+    private var lastBlockLaunchAtMs: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -43,16 +44,47 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName || pkg.startsWith("com.android.systemui")) return
 
+        val nowMs = System.currentTimeMillis()
+
+        // A. Enforce 24-hour non-resettable Instagram Reels block on both window & content changes.
+        if (pkg == INSTAGRAM_PACKAGE &&
+            (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        ) {
+            val eventCls = event.className?.toString()
+            val eventText = event.text?.joinToString(" ")
+            val isReelsNow = AdultContentFilter.isInstagramReelsView(rootInActiveWindow, eventCls, eventText)
+            if (isReelsNow && nowMs - lastBlockLaunchAtMs > 1_500L) {
+                scope.launch {
+                    val userPrefs = prefs.prefsFlow.first()
+                    val bootCount = CycleIntegrityGuard.currentBootCount(this@FocusMonitorAccessibilityService)
+                    val remainingMs = PreferencesManager.reelsLockRemainingMs(userPrefs, bootCount)
+                    if (remainingMs > 0L) {
+                        lastBlockLaunchAtMs = System.currentTimeMillis()
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        launchBlockedScreen(
+                            pkg = pkg,
+                            reason = "Instagram Reels blocked for 24 hours (cannot reset early)",
+                            remainingMs = remainingMs
+                        )
+                    }
+                }
+            }
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
+        }
+
+        // B. Inspect address bar text inside known browser apps when Adult Website Blocker is enabled.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             pkg in AdultContentFilter.supportedBrowserPackages
         ) {
             val urlBarText = extractBrowserUrlText(rootInActiveWindow)
-            if (!urlBarText.isNullOrBlank()) {
+            if (!urlBarText.isNullOrBlank() && nowMs - lastBlockLaunchAtMs > 1_500L) {
                 scope.launch {
                     val userPrefs = prefs.prefsFlow.first()
                     if (userPrefs.adultBlockerEnabled &&
                         AdultContentFilter.isBlockedUrlOrQuery(urlBarText, userPrefs.customBlockedDomains)
                     ) {
+                        lastBlockLaunchAtMs = System.currentTimeMillis()
                         performGlobalAction(GLOBAL_ACTION_BACK)
                         launchBlockedScreen(
                             pkg = pkg,
@@ -72,20 +104,21 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
         scope.launch {
             val userPrefs = prefs.prefsFlow.first()
             val anchor = CycleIntegrityGuard.ensureAnchor(this@FocusMonitorAccessibilityService, db)
-            val nowMs = System.currentTimeMillis()
+            val evalNowMs = System.currentTimeMillis()
 
             // 1. Check active Focus Mode lock
-            val focusActive = anchor.activeFocusEndEpochMs > nowMs
+            val focusActive = anchor.activeFocusEndEpochMs > evalNowMs
             val focusBlockedPkgs = anchor.activeFocusPackagesCsv
                 .split(',')
                 .filter { it.isNotBlank() }
                 .toSet()
 
             if (focusActive && pkg in focusBlockedPkgs) {
+                lastBlockLaunchAtMs = evalNowMs
                 launchBlockedScreen(
                     pkg = pkg,
                     reason = "Focus Session Active: ${anchor.activeFocusLabel}",
-                    remainingMs = anchor.activeFocusEndEpochMs - nowMs
+                    remainingMs = anchor.activeFocusEndEpochMs - evalNowMs
                 )
                 return@launch
             }
@@ -93,6 +126,7 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
             // 2. Check strict working hours mode
             val limit = db.appLimitDao().getByPackage(pkg) ?: return@launch
             if (userPrefs.strictWorkHoursEnabled && limit.isDistracting && isWithinHours(userPrefs.workStartHour, userPrefs.workEndHour)) {
+                lastBlockLaunchAtMs = evalNowMs
                 launchBlockedScreen(
                     pkg = pkg,
                     reason = "Strict Working Hours (${userPrefs.workStartHour}:00–${userPrefs.workEndHour}:00)",
@@ -121,6 +155,7 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
                 anchor
             )
             if (lockRemaining > 0L) {
+                lastBlockLaunchAtMs = evalNowMs
                 launchBlockedScreen(
                     pkg = pkg,
                     reason = "Daily allowance reached (${updated.dailyLimitMinutes} min/24h)",
@@ -130,8 +165,8 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
             }
 
             // 4. Show non-intrusive floating screen-time indicator when app opens (throttled 12s)
-            if (userPrefs.floatingOverlayEnabled && nowMs - lastOverlayShownAtMs > 12_000L) {
-                lastOverlayShownAtMs = nowMs
+            if (userPrefs.floatingOverlayEnabled && evalNowMs - lastOverlayShownAtMs > 12_000L) {
+                lastOverlayShownAtMs = evalNowMs
                 val remainingMins = (updated.dailyLimitMinutes - updated.usedMinutesInCycle).coerceAtLeast(0)
                 val overlayIntent = Intent(this@FocusMonitorAccessibilityService, FloatingOverlayService::class.java).apply {
                     putExtra(FloatingOverlayService.EXTRA_APP_NAME, updated.appName)
@@ -180,12 +215,20 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
         val knownUrlIds = listOf(
             "com.android.chrome:id/url_bar",
             "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+            "org.mozilla.firefox_beta:id/mozac_browser_toolbar_url_view",
             "com.brave.browser:id/url_bar",
             "com.microsoft.emmx:id/url_bar",
-            "com.sec.android.app.sbrowser:id/location_bar_edit_text"
+            "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "com.sec.android.app.sbrowser.beta:id/location_bar_edit_text",
+            "com.opera.browser:id/url_field",
+            "com.opera.mini.native:id/url_field",
+            "com.duckduckgo.mobile.android:id/omnibarTextInput",
+            "com.kiwibrowser.browser:id/url_bar",
+            "com.vivaldi.browser:id/url_bar",
+            "com.UCMobile.intl:id/url_bar"
         )
         for (viewId in knownUrlIds) {
-            val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
+            val nodes = runCatching { root.findAccessibilityNodeInfosByViewId(viewId) }.getOrNull()
             val text = nodes?.firstOrNull()?.text?.toString()
             if (!text.isNullOrBlank()) return text
         }
@@ -197,5 +240,9 @@ class FocusMonitorAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        const val INSTAGRAM_PACKAGE = "com.instagram.android"
     }
 }

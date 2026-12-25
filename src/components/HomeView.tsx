@@ -204,6 +204,21 @@ export function HomeView({
         </div>
       )}
 
+      {/* Active Instagram Reels 24-Hour Lock */}
+      {state.instagramReelsLockedUntilEpochMs > nowMs && (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Lock className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+            <p className="text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100">
+              Instagram Reels locked for 24 hours · Cannot be reset early
+            </p>
+          </div>
+          <span className="font-mono text-sm font-semibold text-red-600 dark:text-red-400 tabular-nums whitespace-nowrap">
+            {formatCountdownHms(state.instagramReelsLockedUntilEpochMs - nowMs)}
+          </span>
+        </div>
+      )}
+
       {/* Restricted Apps Allowance List */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-4">
