@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Focus Guardian</string>
+    <string name="accessibility_service_label">Focus Guardian App Monitor</string>
+    <string name="accessibility_service_description">Detects when a restricted app is opened so Focus Guardian can enforce your daily time limits, strict focus sessions, and display the optional screen-time indicator.</string>
+    <string name="channel_alerts_name">Focus Alerts &amp; Limits</string>
+    <string name="channel_motivation_name">Daily Motivation &amp; Streak</string>
+    <string name="channel_overlay_name">Screen-Time Indicator</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Focus Guardian",
+  "description": "Digital wellness and focus tracker with app blocking, screen time analytics, daily motivational wallpapers, consistency streaks, and a complete downloadable Kotlin & Jetpack Compose Android Studio project.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
