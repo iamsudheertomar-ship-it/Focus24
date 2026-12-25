@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -47,7 +48,7 @@ object WellnessScheduler {
         if (!target.isAfter(now)) target = target.plusDays(1)
         val initialDelayMs = Duration.between(now, target).toMillis()
 
-        val req = PeriodicWorkRequestBuilder<T>(24, TimeUnit.HOURS)
+        val req = PeriodicWorkRequest.Builder(clazz, 24, TimeUnit.HOURS)
             .setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
             .build()
         wm.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.KEEP, req)
